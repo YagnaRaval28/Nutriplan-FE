@@ -1,0 +1,727 @@
+"use client";
+
+import { useEffect, useState, useCallback, useRef } from "react";
+import { useForm, Controller, useFieldArray } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useRouter } from "next/navigation";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Legend,
+} from "recharts";
+import {
+  Users,
+  ClipboardList,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Trash2,
+  X,
+  Search,
+  CalendarDays,
+  UserCheck,
+} from "lucide-react";
+
+import api from "@/lib/api";
+import { useAuthStore } from "@/store/auth";
+import { cn, formatDate, MEAL_TYPES } from "@/lib/utils";
+
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+interface ClientPlan {
+  id: string;
+  user_id: string;
+  plan_name: string;
+  start_date: string;
+  end_date?: string;
+  status: "active" | "expired" | "upcoming" | string;
+  description?: string;
+}
+
+interface WeeklyProgress {
+  week_label: string;
+  avg_calories: number;
+  goal_calories?: number;
+  adherence_pct?: number;
+}
+
+interface FoodSearchResult {
+  id: string;
+  name: string;
+  calories_per_100g: number;
+  protein_g: number;
+  carbs_g: number;
+  fats_g: number;
+  unit?: string;
+}
+
+// ─── Zod Schema ───────────────────────────────────────────────────────────────
+
+const mealItemSchema = z.object({
+  food_id: z.string().min(1, "Select a food"),
+  food_name: z.string().min(1),
+  meal_type: z.string().min(1, "Select meal type"),
+  quantity: z
+    .string()
+    .min(1, "Required")
+    .refine((v) => Number(v) > 0, "Must be > 0"),
+  unit: z.string().min(1, "Required"),
+});
+
+const dietPlanSchema = z.object({
+  assigned_to: z.string().min(1, "User ID is required"),
+  plan_name: z.string().min(2, "Plan name is required"),
+  description: z.string().optional(),
+  start_date: z.string().min(1, "Start date is required"),
+  end_date: z.string().optional(),
+  meals: z.array(mealItemSchema).min(1, "Add at least one meal item"),
+});
+
+type DietPlanFormValues = z.infer<typeof dietPlanSchema>;
+
+// ─── Status Badge ─────────────────────────────────────────────────────────────
+
+function StatusBadge({ status }: { status: string }) {
+  const map: Record<string, string> = {
+    active: "bg-green-100 text-green-700",
+    expired: "bg-gray-100 text-gray-600",
+    upcoming: "bg-blue-100 text-blue-700",
+  };
+  return (
+    <Badge className={cn("capitalize", map[status] ?? "bg-yellow-100 text-yellow-700")}>
+      {status}
+    </Badge>
+  );
+}
+
+// ─── Progress Chart ───────────────────────────────────────────────────────────
+
+function ProgressChart({ userId }: { userId: string }) {
+  const [data, setData] = useState<WeeklyProgress[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        setLoading(true);
+        const { data: res } = await api.get(
+          `/diet-plans/dietician/clients/${userId}/progress`
+        );
+        const arr = Array.isArray(res)
+          ? res
+          : res?.weekly_data ?? res?.progress ?? [];
+        setData(arr);
+      } catch {
+        setData([]);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [userId]);
+
+  if (loading)
+    return (
+      <div className="mt-4">
+        <Skeleton className="h-40 w-full rounded-lg" />
+      </div>
+    );
+
+  if (data.length === 0)
+    return (
+      <p className="mt-4 text-center text-sm text-muted-foreground py-6">
+        No progress data available yet.
+      </p>
+    );
+
+  return (
+    <div className="mt-4">
+      <h4 className="mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+        Weekly Calorie Progress
+      </h4>
+      <ResponsiveContainer width="100%" height={200}>
+        <LineChart data={data} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+          <XAxis
+            dataKey="week_label"
+            tick={{ fontSize: 11 }}
+            tickLine={false}
+            axisLine={false}
+          />
+          <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+          <Tooltip
+            contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }}
+          />
+          <Legend wrapperStyle={{ fontSize: 12 }} />
+          <Line
+            type="monotone"
+            dataKey="avg_calories"
+            name="Avg Calories"
+            stroke="#22c55e"
+            strokeWidth={2}
+            dot={{ r: 4 }}
+            activeDot={{ r: 6 }}
+          />
+          {data[0]?.goal_calories != null && (
+            <Line
+              type="monotone"
+              dataKey="goal_calories"
+              name="Goal"
+              stroke="#94a3b8"
+              strokeWidth={1.5}
+              strokeDasharray="4 4"
+              dot={false}
+            />
+          )}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// ─── Food Search Combobox ─────────────────────────────────────────────────────
+
+function FoodSearchField({
+  onSelect,
+}: {
+  onSelect: (food: FoodSearchResult) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<FoodSearchResult[]>([]);
+  const [open, setOpen] = useState(false);
+  const timeout = useRef<NodeJS.Timeout | null>(null);
+
+  const search = (q: string) => {
+    setQuery(q);
+    if (timeout.current) clearTimeout(timeout.current);
+    if (!q.trim()) {
+      setResults([]);
+      setOpen(false);
+      return;
+    }
+    timeout.current = setTimeout(async () => {
+      try {
+        const { data } = await api.get<FoodSearchResult[]>("/foods/search", {
+          params: { q, limit: 10 },
+        });
+        setResults(Array.isArray(data) ? data : data ?? []);
+        setOpen(true);
+      } catch {
+        setResults([]);
+      }
+    }, 350);
+  };
+
+  const select = (food: FoodSearchResult) => {
+    onSelect(food);
+    setQuery("");
+    setResults([]);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative">
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          className="pl-8 text-sm"
+          placeholder="Search food..."
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+      </div>
+      {open && results.length > 0 && (
+        <div className="absolute z-50 mt-1 w-full rounded-lg border bg-white shadow-lg">
+          {results.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-gray-50"
+              onClick={() => select(f)}
+            >
+              <span className="font-medium">{f.name}</span>
+              <span className="text-xs text-muted-foreground">
+                {f.calories_per_100g} kcal/100g
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Create Diet Plan Dialog ──────────────────────────────────────────────────
+
+function CreateDietPlanDialog({ onCreated }: { onCreated: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [pendingFood, setPendingFood] = useState<FoodSearchResult | null>(null);
+  const [pendingMealType, setPendingMealType] = useState("");
+  const [pendingQty, setPendingQty] = useState("");
+  const [pendingUnit, setPendingUnit] = useState("g");
+
+  const {
+    register,
+    handleSubmit,
+    control,
+    formState: { errors },
+    reset,
+    setValue,
+    watch,
+  } = useForm<DietPlanFormValues>({
+    resolver: zodResolver(dietPlanSchema),
+    defaultValues: { meals: [] },
+  });
+
+  const { fields, append, remove } = useFieldArray({ control, name: "meals" });
+
+  const addMeal = () => {
+    if (!pendingFood) {
+      toast.error("Select a food first");
+      return;
+    }
+    if (!pendingMealType) {
+      toast.error("Select a meal type");
+      return;
+    }
+    if (!pendingQty || Number(pendingQty) <= 0) {
+      toast.error("Enter a valid quantity");
+      return;
+    }
+    append({
+      food_id: pendingFood.id,
+      food_name: pendingFood.name,
+      meal_type: pendingMealType,
+      quantity: pendingQty,
+      unit: pendingUnit,
+    });
+    setPendingFood(null);
+    setPendingMealType("");
+    setPendingQty("");
+    setPendingUnit("g");
+  };
+
+  const onSubmit = async (values: DietPlanFormValues) => {
+    try {
+      setSaving(true);
+      const payload = {
+        assigned_to: values.assigned_to,
+        plan_name: values.plan_name,
+        description: values.description || "",
+        start_date: values.start_date,
+        end_date: values.end_date || undefined,
+        meals: values.meals.map((m) => ({
+          food_id: m.food_id,
+          meal_type: m.meal_type,
+          quantity: Number(m.quantity),
+          unit: m.unit,
+        })),
+      };
+      await api.post("/diet-plans", payload);
+      toast.success("Diet plan created successfully");
+      reset({ meals: [] });
+      setOpen(false);
+      onCreated();
+    } catch (e: any) {
+      toast.error(e?.response?.data?.detail ?? "Failed to create diet plan");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger>
+        <Button className="bg-green-600 hover:bg-green-700" size="sm">
+          <Plus className="mr-1 h-4 w-4" />
+          Create Diet Plan
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Create Diet Plan</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 pt-2">
+          {/* Plan Details */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label>Assign to (User ID)</Label>
+              <Input placeholder="User ID" {...register("assigned_to")} />
+              {errors.assigned_to && (
+                <p className="text-xs text-red-500">{errors.assigned_to.message}</p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Label>Plan Name</Label>
+              <Input placeholder="e.g. Weight Loss Phase 1" {...register("plan_name")} />
+              {errors.plan_name && (
+                <p className="text-xs text-red-500">{errors.plan_name.message}</p>
+              )}
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Description (optional)</Label>
+              <Input placeholder="Brief description of the plan" {...register("description")} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Start Date</Label>
+              <Input type="date" {...register("start_date")} />
+              {errors.start_date && (
+                <p className="text-xs text-red-500">{errors.start_date.message}</p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Label>End Date (optional)</Label>
+              <Input type="date" {...register("end_date")} />
+            </div>
+          </div>
+
+          <Separator />
+
+          {/* Meals */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold">Meal Items</h3>
+            {errors.meals?.message && (
+              <p className="text-xs text-red-500">{errors.meals.message}</p>
+            )}
+
+            {/* Add meal row */}
+            <div className="rounded-lg border bg-gray-50 p-3 space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div>
+                  <Label className="text-xs">Food</Label>
+                  <FoodSearchField
+                    onSelect={(food) => setPendingFood(food)}
+                  />
+                  {pendingFood && (
+                    <p className="mt-1 text-xs text-green-600 font-medium">
+                      Selected: {pendingFood.name}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <Label className="text-xs">Meal Type</Label>
+                  <Select
+                    value={pendingMealType}
+                    onValueChange={(v) => v && setPendingMealType(v)}
+                  >
+                    <SelectTrigger className="text-sm">
+                      <SelectValue placeholder="Select meal" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {MEAL_TYPES.map((m) => (
+                        <SelectItem key={m} value={m} className="capitalize">
+                          {m.charAt(0).toUpperCase() + m.slice(1)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <Label className="text-xs">Quantity</Label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    min={1}
+                    placeholder="100"
+                    className="text-sm"
+                    value={pendingQty}
+                    onChange={(e) => setPendingQty(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Unit</Label>
+                  <Select value={pendingUnit} onValueChange={(v) => v && setPendingUnit(v)}>
+                    <SelectTrigger className="text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["g", "ml", "piece", "cup", "tbsp", "tsp"].map((u) => (
+                        <SelectItem key={u} value={u}>
+                          {u}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={addMeal}
+                    className="w-full bg-green-600 hover:bg-green-700 text-sm"
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Add
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* Meals list */}
+            {fields.length > 0 && (
+              <div className="rounded-lg border overflow-hidden">
+                <div className="grid grid-cols-5 border-b bg-gray-50 px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <span className="col-span-2">Food</span>
+                  <span>Meal</span>
+                  <span>Qty</span>
+                  <span></span>
+                </div>
+                {fields.map((field, idx) => (
+                  <div
+                    key={field.id}
+                    className="grid grid-cols-5 items-center border-b px-3 py-2 text-sm last:border-0"
+                  >
+                    <span className="col-span-2 font-medium truncate pr-1">
+                      {field.food_name}
+                    </span>
+                    <span className="text-muted-foreground capitalize">
+                      {field.meal_type}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {field.quantity} {field.unit}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => remove(idx)}
+                      className="flex justify-end"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-red-400 hover:text-red-600" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                reset({ meals: [] });
+                setOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={saving}
+              className="bg-green-600 hover:bg-green-700"
+            >
+              {saving ? "Creating..." : "Create Plan"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Client Row ───────────────────────────────────────────────────────────────
+
+function ClientRow({ plan }: { plan: ClientPlan }) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <>
+      <div className="grid grid-cols-5 items-center border-b px-4 py-3 text-sm last:border-0 hover:bg-gray-50">
+        <span className="font-mono text-xs text-muted-foreground">
+          {plan.user_id.slice(0, 8)}…
+        </span>
+        <span className="font-medium text-gray-800 truncate pr-2">{plan.plan_name}</span>
+        <span className="text-muted-foreground text-xs">
+          {formatDate(plan.start_date)}
+        </span>
+        <StatusBadge status={plan.status} />
+        <button
+          className="flex items-center gap-1 text-xs text-green-600 hover:underline justify-end"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? (
+            <>
+              Hide <ChevronUp className="h-3.5 w-3.5" />
+            </>
+          ) : (
+            <>
+              Progress <ChevronDown className="h-3.5 w-3.5" />
+            </>
+          )}
+        </button>
+      </div>
+      {expanded && (
+        <div className="border-b bg-gray-50/50 px-6 py-4">
+          <ProgressChart userId={plan.user_id} />
+        </div>
+      )}
+    </>
+  );
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
+
+export default function DieticianPage() {
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+
+  const [clients, setClients] = useState<ClientPlan[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // ── Guard ──
+  useEffect(() => {
+    if (user && user.role !== "dietician") {
+      router.replace("/dashboard");
+    }
+  }, [user, router]);
+
+  const fetchClients = useCallback(async () => {
+    try {
+      setLoading(true);
+      const { data } = await api.get("/diet-plans/dietician/clients");
+      setClients(Array.isArray(data) ? data : data?.clients ?? []);
+    } catch {
+      toast.error("Failed to load clients");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.role === "dietician") fetchClients();
+  }, [user, fetchClients]);
+
+  if (user?.role !== "dietician") {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-green-500 border-t-transparent" />
+      </div>
+    );
+  }
+
+  const activePlans = clients.filter((c) => c.status === "active").length;
+
+  return (
+    <div className="space-y-8">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <UserCheck className="h-7 w-7 text-green-600" />
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">
+              Dietician Dashboard
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Welcome back, {user?.name}
+            </p>
+          </div>
+        </div>
+        <CreateDietPlanDialog onCreated={fetchClients} />
+      </div>
+
+      {/* Stats Row */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Card>
+          <CardContent className="flex items-center gap-4 p-5">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500">
+              <Users className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">Total Clients</p>
+              <p className="text-2xl font-bold text-gray-900">
+                {loading ? "—" : clients.length}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="flex items-center gap-4 p-5">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-green-500">
+              <ClipboardList className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">Active Plans</p>
+              <p className="text-2xl font-bold text-gray-900">
+                {loading ? "—" : activePlans}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Clients Table */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ClipboardList className="h-4 w-4 text-green-600" />
+            Client Diet Plans
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          {loading ? (
+            <div className="space-y-2 p-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full rounded-lg" />
+              ))}
+            </div>
+          ) : clients.length === 0 ? (
+            <div className="py-16 text-center">
+              <ClipboardList className="mx-auto mb-3 h-10 w-10 text-muted-foreground/40" />
+              <p className="text-sm text-muted-foreground">
+                No clients yet. Create a diet plan to get started.
+              </p>
+              <div className="mt-4">
+                <CreateDietPlanDialog onCreated={fetchClients} />
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <div className="min-w-[600px]">
+                <div className="grid grid-cols-5 border-b bg-gray-50 px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <span>User ID</span>
+                  <span>Plan Name</span>
+                  <span>Start Date</span>
+                  <span>Status</span>
+                  <span className="text-right">Progress</span>
+                </div>
+                {clients.map((plan) => (
+                  <ClientRow key={plan.id} plan={plan} />
+                ))}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
