@@ -33,28 +33,34 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 interface DailyBreakdownRow {
   date: string;
   calories: number;
-  protein: number;
-  carbs: number;
-  fats: number;
+  protein_g: number;
+  carbs_g: number;
+  fats_g: number;
 }
 
 interface WeeklyReport {
   week: string;
-  avg_daily_calories: number;
-  calories_goal: number;
-  goal_achievement_pct: number;
-  days_logged: number;
-  total_days: number;
+  start_date: string;
+  end_date: string;
+  summary: {
+    avg_daily_calories: number;
+    calorie_goal: number;
+    goal_achievement_percent: number;
+    days_logged: number;
+  };
   daily_breakdown: DailyBreakdownRow[];
 }
 
 interface MonthlyReport {
   month: string;
-  total_calories: number;
-  avg_daily_calories: number;
-  calories_goal: number;
-  days_logged: number;
-  total_days: number;
+  start_date: string;
+  end_date: string;
+  summary: {
+    total_calories_consumed: number;
+    avg_daily_calories: number;
+    days_logged: number;
+    days_in_month: number;
+  };
   daily_breakdown: DailyBreakdownRow[];
 }
 
@@ -232,23 +238,23 @@ function WeeklyTab() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <StatCard
               label="Avg Daily Calories"
-              value={Math.round(report.avg_daily_calories)}
+              value={Math.round(report.summary.avg_daily_calories ?? 0)}
               sub="kcal / day"
             />
             <StatCard
               label="Goal Achievement"
-              value={`${Math.round(report.goal_achievement_pct)}%`}
-              sub={`Goal: ${report.calories_goal} kcal`}
+              value={`${Math.round(report.summary.goal_achievement_percent ?? 0)}%`}
+              sub={`Goal: ${report.summary.calorie_goal} kcal`}
               accent={
-                report.goal_achievement_pct >= 80
+                (report.summary.goal_achievement_percent ?? 0) >= 80
                   ? "!bg-green-50 !border-green-100"
                   : ""
               }
             />
             <StatCard
               label="Days Logged"
-              value={report.days_logged}
-              sub={`of ${report.total_days} days`}
+              value={report.summary.days_logged}
+              sub="this week"
             />
             <StatCard
               label="Week"
@@ -333,13 +339,13 @@ function WeeklyTab() {
                             {Math.round(row.calories)} kcal
                           </td>
                           <td className="px-4 py-2.5 text-gray-600">
-                            {Math.round(row.protein)}g
+                            {Math.round(row.protein_g ?? 0)}g
                           </td>
                           <td className="px-4 py-2.5 text-gray-600">
-                            {Math.round(row.carbs)}g
+                            {Math.round(row.carbs_g ?? 0)}g
                           </td>
                           <td className="px-4 py-2.5 text-gray-600">
-                            {Math.round(row.fats)}g
+                            {Math.round(row.fats_g ?? 0)}g
                           </td>
                         </tr>
                       ))}
@@ -428,18 +434,18 @@ function MonthlyTab() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <StatCard
               label="Total Calories"
-              value={Math.round(report.total_calories).toLocaleString()}
+              value={Math.round(report.summary.total_calories_consumed ?? 0).toLocaleString()}
               sub="this month"
             />
             <StatCard
               label="Avg Daily Calories"
-              value={Math.round(report.avg_daily_calories)}
-              sub={`Goal: ${report.calories_goal} kcal`}
+              value={Math.round(report.summary.avg_daily_calories ?? 0)}
+              sub="kcal / day"
             />
             <StatCard
               label="Days Logged"
-              value={report.days_logged}
-              sub={`of ${report.total_days} days`}
+              value={report.summary.days_logged}
+              sub={`of ${report.summary.days_in_month} days`}
             />
             <StatCard
               label="Month"
@@ -531,13 +537,13 @@ function MonthlyTab() {
                             {Math.round(row.calories)} kcal
                           </td>
                           <td className="px-4 py-2.5 text-gray-600">
-                            {Math.round(row.protein)}g
+                            {Math.round(row.protein_g ?? 0)}g
                           </td>
                           <td className="px-4 py-2.5 text-gray-600">
-                            {Math.round(row.carbs)}g
+                            {Math.round(row.carbs_g ?? 0)}g
                           </td>
                           <td className="px-4 py-2.5 text-gray-600">
-                            {Math.round(row.fats)}g
+                            {Math.round(row.fats_g ?? 0)}g
                           </td>
                         </tr>
                       ))}

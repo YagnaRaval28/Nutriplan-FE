@@ -30,6 +30,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -56,7 +57,15 @@ interface Message {
 
 interface NewConversationForm {
   receiver_id: string;
+  receiver_name: string;
   content: string;
+}
+
+interface UserSearchResult {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -112,9 +121,10 @@ function useMessagingSocket(
   const [connected, setConnected] = useState(false);
   const onMessageRef = useRef(onMessage);
   onMessageRef.current = onMessage;
+  const mountedRef = useRef(false);
 
   const connect = useCallback(() => {
-    if (!userId) return;
+    if (!userId || !mountedRef.current) return;
     const token =
       typeof window !== "undefined"
         ? localStorage.getItem("access_token")
@@ -125,6 +135,7 @@ function useMessagingSocket(
     wsRef.current = ws;
 
     ws.onopen = () => {
+      if (!mountedRef.current) { ws.close(); return; }
       setConnected(true);
       if (reconnectTimer.current) {
         clearTimeout(reconnectTimer.current);
@@ -143,8 +154,9 @@ function useMessagingSocket(
 
     ws.onclose = () => {
       setConnected(false);
-      // exponential back-off capped at 5 s
-      reconnectTimer.current = setTimeout(connect, 3000);
+      if (mountedRef.current) {
+        reconnectTimer.current = setTimeout(connect, 5000);
+      }
     };
 
     ws.onerror = () => {
@@ -153,9 +165,19 @@ function useMessagingSocket(
   }, [userId]);
 
   useEffect(() => {
-    connect();
+    mountedRef.current = true;
+    // Small delay so StrictMode double-invoke cleanup doesn't abort the connection
+    const t = setTimeout(connect, 50);
     return () => {
-      if (wsRef.current) wsRef.current.close();
+      mountedRef.current = false;
+      clearTimeout(t);
+      if (wsRef.current) {
+        wsRef.current.onclose = null;
+        wsRef.current.onerror = null;
+        if (wsRef.current.readyState !== WebSocket.CLOSED) {
+          wsRef.current.close();
+        }
+      }
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
     };
   }, [connect]);
@@ -184,9 +206,14 @@ export default function MessagesPage() {
   const [newDlgOpen, setNewDlgOpen] = useState(false);
   const [newForm, setNewForm] = useState<NewConversationForm>({
     receiver_id: "",
+    receiver_name: "",
     content: "",
   });
   const [newSending, setNewSending] = useState(false);
+  const [userQuery, setUserQuery] = useState("");
+  const [userResults, setUserResults] = useState<UserSearchResult[]>([]);
+  const [userSearching, setUserSearching] = useState(false);
+  const userDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const threadEndRef = useRef<HTMLDivElement>(null);
 
@@ -317,35 +344,61 @@ export default function MessagesPage() {
     }
   }
 
+  // ── User search for new conversation ───────────────────────────────────────
+  function handleUserSearch(q: string) {
+    setUserQuery(q);
+    setNewForm((f) => ({ ...f, receiver_id: "", receiver_name: "" }));
+    if (userDebounce.current) clearTimeout(userDebounce.current);
+    if (!q.trim()) { setUserResults([]); return; }
+    userDebounce.current = setTimeout(async () => {
+      try {
+        setUserSearching(true);
+        const res = await api.get<UserSearchResult[]>(`/users/search?q=${encodeURIComponent(q.trim())}`);
+        setUserResults(res.data ?? []);
+      } catch {
+        setUserResults([]);
+      } finally {
+        setUserSearching(false);
+      }
+    }, 300);
+  }
+
+  function selectUser(u: UserSearchResult) {
+    setNewForm((f) => ({ ...f, receiver_id: u.id, receiver_name: u.name }));
+    setUserQuery(u.name);
+    setUserResults([]);
+  }
+
   // ── New conversation ────────────────────────────────────────────────────────
   async function startNewConversation() {
-    if (!newForm.receiver_id.trim() || !newForm.content.trim()) {
-      toast.error("Please fill in both fields");
+    if (!newForm.receiver_id || !newForm.content.trim()) {
+      toast.error("Please select a recipient and write a message");
       return;
     }
     try {
       setNewSending(true);
       const res = await api.post<Message>("/messages", {
-        receiver_id: newForm.receiver_id.trim(),
+        receiver_id: newForm.receiver_id,
         content: newForm.content.trim(),
       });
       toast.success("Message sent");
       setNewDlgOpen(false);
-      setNewForm({ receiver_id: "", content: "" });
+      setNewForm({ receiver_id: "", receiver_name: "", content: "" });
+      setUserQuery("");
+      setUserResults([]);
 
       // Refresh conversations
       const convsRes = await api.get<Conversation[]>("/messages/conversations");
       setConversations(convsRes.data ?? []);
 
-      // Auto-open the new conversation if it exists
+      // Auto-open the new conversation
       const newConv = (convsRes.data ?? []).find(
         (c) => c.id === res.data.conversation_id
       );
       if (newConv) selectConversation(newConv);
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? "Failed to send message";
+      const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      const msg = typeof detail === "string" ? detail : "Failed to send message";
       toast.error(msg);
     } finally {
       setNewSending(false);
@@ -519,7 +572,10 @@ export default function MessagesPage() {
               ) : (
                 <>
                   {messages.map((msg, idx) => {
-                    const isOwn = msg.sender_id === user?.id;
+                    // A message is "own" if it was NOT sent by the other participant.
+                    // We use other_user_id from the conversation as the ground truth
+                    // because user?.id can be undefined during rehydration.
+                    const isOwn = String(msg.sender_id).toLowerCase() !== String(activeConv.other_user_id).toLowerCase();
                     const prevMsg = idx > 0 ? messages[idx - 1] : null;
                     const showDate =
                       !prevMsg ||
@@ -625,19 +681,50 @@ export default function MessagesPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>New Message</DialogTitle>
+            <DialogDescription>Search for a user and send them a message.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-gray-600">
-                Recipient User ID
+                Search Recipient
               </label>
-              <Input
-                placeholder="Enter user ID"
-                value={newForm.receiver_id}
-                onChange={(e) =>
-                  setNewForm((f) => ({ ...f, receiver_id: e.target.value }))
-                }
-              />
+              <div className="relative">
+                <Input
+                  placeholder="Search by name or email…"
+                  value={userQuery}
+                  onChange={(e) => handleUserSearch(e.target.value)}
+                  autoComplete="off"
+                />
+                {newForm.receiver_name && (
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-green-600 font-medium">
+                    ✓ {newForm.receiver_name}
+                  </span>
+                )}
+                {(userSearching || userResults.length > 0) && (
+                  <div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden">
+                    {userSearching ? (
+                      <div className="flex items-center gap-2 px-3 py-2 text-xs text-gray-400">
+                        <Loader2 className="h-3 w-3 animate-spin" /> Searching…
+                      </div>
+                    ) : (
+                      <ul>
+                        {userResults.map((u) => (
+                          <li key={u.id}>
+                            <button
+                              type="button"
+                              className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between gap-2"
+                              onClick={() => selectUser(u)}
+                            >
+                              <span className="text-sm font-medium text-gray-800">{u.name}</span>
+                              <span className="text-xs text-gray-400 capitalize">{u.role}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-gray-600">
@@ -658,7 +745,9 @@ export default function MessagesPage() {
                 variant="outline"
                 onClick={() => {
                   setNewDlgOpen(false);
-                  setNewForm({ receiver_id: "", content: "" });
+                  setNewForm({ receiver_id: "", receiver_name: "", content: "" });
+                  setUserQuery("");
+                  setUserResults([]);
                 }}
                 disabled={newSending}
               >
@@ -669,7 +758,7 @@ export default function MessagesPage() {
                 onClick={startNewConversation}
                 disabled={
                   newSending ||
-                  !newForm.receiver_id.trim() ||
+                  !newForm.receiver_id ||
                   !newForm.content.trim()
                 }
                 className="bg-green-500 hover:bg-green-600 text-white border-0"

@@ -33,10 +33,10 @@ export const ACTIVITY_LEVELS = [
   { value: "very_active", label: "Extra Active (physical job + gym)" },
 ];
 export const HEALTH_GOALS = [
-  { value: "lose_weight", label: "Lose Weight" },
+  { value: "weight_loss", label: "Lose Weight" },
   { value: "maintain", label: "Maintain Weight" },
-  { value: "gain_weight", label: "Gain Weight" },
-  { value: "build_muscle", label: "Build Muscle" },
+  { value: "weight_gain", label: "Gain Weight" },
+  { value: "muscle_gain", label: "Build Muscle" },
 ];
 export const DIET_TYPES = [
   { value: "vegetarian", label: "Vegetarian" },

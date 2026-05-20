@@ -190,12 +190,12 @@ function AddFoodDialog({ onAdded }: { onAdded: () => void }) {
       setSaving(true);
       await api.post("/admin/food-database", {
         name: values.name,
-        calories_per_100g: Number(values.calories),
+        calories: Number(values.calories),
         protein_g: Number(values.protein_g),
         carbs_g: Number(values.carbs_g),
         fats_g: Number(values.fats_g),
-        serving_size: values.serving_size ? Number(values.serving_size) : undefined,
-        unit: values.unit || undefined,
+        serving_size: values.serving_size ? Number(values.serving_size) : 100,
+        unit: values.unit || "g",
       });
       toast.success("Food item added");
       reset();
@@ -697,7 +697,7 @@ export default function AdminPage() {
                     </div>
                     {dieticians.map((d) => (
                       <div
-                        key={d.id}
+                        key={d.user_id}
                         className="grid grid-cols-6 items-center border-b px-4 py-3 text-sm last:border-0 hover:bg-gray-50"
                       >
                         <span className="font-medium text-gray-800 truncate pr-2">
@@ -771,7 +771,7 @@ export default function AdminPage() {
                     </div>
                     {doctors.map((d) => (
                       <div
-                        key={d.id}
+                        key={d.user_id}
                         className="grid grid-cols-6 items-center border-b px-4 py-3 text-sm last:border-0 hover:bg-gray-50"
                       >
                         <span className="font-medium text-gray-800 truncate pr-2">

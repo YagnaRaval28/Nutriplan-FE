@@ -41,41 +41,49 @@ import { Progress } from "@/components/ui/progress";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+interface MacroGoals {
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fats_g: number;
+  water_ml: number;
+}
+
 interface FoodSearchResult {
   id: string;
   name: string;
-  calories_per_100g: number;
-  protein_per_100g: number;
-  carbs_per_100g: number;
-  fats_per_100g: number;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fats_g: number;
+  serving_size: number;
+  unit: string;
 }
 
 interface FoodLogEntry {
   id: string;
-  food_item: {
-    id: string;
-    name: string;
-  };
+  food_item_id: string;
+  food_name: string;
   quantity: number;
   unit: string;
   meal_type: "breakfast" | "lunch" | "dinner" | "snack";
-  calories: number;
-  protein: number;
-  carbs: number;
-  fats: number;
+  calories_consumed: number;
+  protein_consumed_g: number;
+  carbs_consumed_g: number;
+  fats_consumed_g: number;
   logged_at: string;
 }
 
 interface DailyTotals {
-  calories: { consumed: number; goal: number };
-  protein: { consumed: number; goal: number };
-  carbs: { consumed: number; goal: number };
-  fats: { consumed: number; goal: number };
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fats_g: number;
 }
 
 interface WaterLog {
   total_ml: number;
-  goal_ml: number;
+  goal_ml?: number;
 }
 
 type MealType = "breakfast" | "lunch" | "dinner" | "snack";
@@ -183,10 +191,19 @@ export default function FoodLogPage() {
 
   // Daily totals
   const [totals, setTotals] = useState<DailyTotals>({
-    calories: { consumed: 0, goal: 2000 },
-    protein: { consumed: 0, goal: 150 },
-    carbs: { consumed: 0, goal: 250 },
-    fats: { consumed: 0, goal: 65 },
+    calories: 0,
+    protein_g: 0,
+    carbs_g: 0,
+    fats_g: 0,
+  });
+
+  // Goals from health profile (fallback to sensible defaults)
+  const [goals, setGoals] = useState<MacroGoals>({
+    calories: 2000,
+    protein_g: 150,
+    carbs_g: 250,
+    fats_g: 65,
+    water_ml: 2500,
   });
 
   // Water
@@ -222,24 +239,44 @@ export default function FoodLogPage() {
 
   // ── Data fetching ──────────────────────────────────────────────────────────
 
+  // Fetch personalized goals from dashboard (always succeeds, uses health profile internally)
+  useEffect(() => {
+    api.get<{
+      calories_goal: number;
+      macros: {
+        protein: { goal: number };
+        carbs: { goal: number };
+        fats: { goal: number };
+      };
+    }>("/users/dashboard").then(({ data }) => {
+      setGoals({
+        calories: data.calories_goal ?? 2000,
+        protein_g: data.macros?.protein?.goal ?? 150,
+        carbs_g: data.macros?.carbs?.goal ?? 250,
+        fats_g: data.macros?.fats?.goal ?? 65,
+        water_ml: 2500,
+      });
+    }).catch(() => { /* keep defaults */ });
+  }, []);
+
   const fetchLogs = useCallback(async () => {
     try {
       setLogsLoading(true);
       const [logsRes, waterRes] = await Promise.allSettled([
-        api.get<{ logs: FoodLogEntry[]; totals: DailyTotals }>(
+        api.get<{ logs: FoodLogEntry[]; daily_totals: DailyTotals }>(
           `/food-logs?date=${today}`
         ),
-        api.get<WaterLog>("/food-logs/water/today"),
+        api.get<{ total_ml: number }>("/food-logs/water/today"),
       ]);
 
       if (logsRes.status === "fulfilled") {
         setFoodLogs(logsRes.value.data.logs ?? []);
-        if (logsRes.value.data.totals) {
-          setTotals(logsRes.value.data.totals);
+        if (logsRes.value.data.daily_totals) {
+          setTotals(logsRes.value.data.daily_totals);
         }
       }
       if (waterRes.status === "fulfilled") {
-        setWaterLog(waterRes.value.data);
+        setWaterLog((prev) => ({ ...prev, total_ml: waterRes.value.data.total_ml }));
       }
     } catch {
       // silently ignore — UI still shows empty state
@@ -267,13 +304,17 @@ export default function FoodLogPage() {
     debounceRef.current = setTimeout(async () => {
       try {
         setSearchLoading(true);
-        const res = await api.get<FoodSearchResult[]>(
+        const res = await api.get<{ results: FoodSearchResult[] }>(
           `/foods/search?q=${encodeURIComponent(value.trim())}&limit=10`
         );
-        setSearchResults(res.data ?? []);
+        setSearchResults(res.data.results ?? []);
         setShowDropdown(true);
-      } catch {
+      } catch (err: unknown) {
         setSearchResults([]);
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (status && status !== 401) {
+          toast.error("Food search failed. Please try again.");
+        }
       } finally {
         setSearchLoading(false);
       }
@@ -319,10 +360,10 @@ export default function FoodLogPage() {
       setSelectedFood(null);
       await fetchLogs();
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? "Failed to log food";
-      toast.error(msg);
+      const errData = (err as { response?: { data?: { detail?: string | { msg: string }[] } } })?.response?.data;
+      const detail = errData?.detail;
+      const msg = typeof detail === "string" ? detail : Array.isArray(detail) ? detail[0]?.msg : "Failed to log food";
+      toast.error(msg ?? "Failed to log food");
     } finally {
       setSubmitting(false);
     }
@@ -348,8 +389,8 @@ export default function FoodLogPage() {
       await api.post("/food-logs/water", { amount_ml: data.amount_ml });
       toast.success(`Logged ${data.amount_ml} ml of water`);
       resetWater({ amount_ml: 250 });
-      const waterRes = await api.get<WaterLog>("/food-logs/water/today");
-      setWaterLog(waterRes.data);
+      const waterRes = await api.get<{ total_ml: number }>("/food-logs/water/today");
+      setWaterLog((prev) => ({ ...prev, total_ml: waterRes.data.total_ml }));
     } catch {
       toast.error("Failed to log water");
     } finally {
@@ -384,13 +425,13 @@ export default function FoodLogPage() {
       </div>
 
       {/* Search */}
-      <Card>
+      <Card className="overflow-visible">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-semibold text-gray-700">
             Search &amp; Log Food
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="overflow-visible">
           <div className="relative" ref={searchRef}>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
@@ -441,7 +482,7 @@ export default function FoodLogPage() {
                             {food.name}
                           </span>
                           <span className="text-xs text-gray-400 shrink-0">
-                            {food.calories_per_100g} kcal / 100g
+                            {food.calories} kcal / {food.serving_size}{food.unit}
                           </span>
                         </button>
                         {i < searchResults.length - 1 && (
@@ -485,7 +526,7 @@ export default function FoodLogPage() {
                       {capitalize(meal)}
                     </Badge>
                     <span className="text-xs text-gray-400">
-                      {entries.reduce((s, e) => s + e.calories, 0)} kcal
+                      {entries.reduce((s, e) => s + e.calories_consumed, 0).toFixed(0)} kcal
                     </span>
                   </div>
                   <div className="space-y-2">
@@ -496,14 +537,14 @@ export default function FoodLogPage() {
                       >
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-gray-800 truncate">
-                            {entry.food_item.name}
+                            {entry.food_name}
                           </p>
                           <p className="text-xs text-gray-400">
                             {entry.quantity}
-                            {entry.unit} &bull; {Math.round(entry.calories)}{" "}
-                            kcal &bull; P:{Math.round(entry.protein)}g C:
-                            {Math.round(entry.carbs)}g F:
-                            {Math.round(entry.fats)}g
+                            {entry.unit} &bull; {Math.round(entry.calories_consumed)}{" "}
+                            kcal &bull; P:{Math.round(entry.protein_consumed_g)}g C:
+                            {Math.round(entry.carbs_consumed_g)}g F:
+                            {Math.round(entry.fats_consumed_g)}g
                           </p>
                         </div>
                         <button
@@ -537,29 +578,29 @@ export default function FoodLogPage() {
         <CardContent className="space-y-4">
           <MacroProgressBar
             label="Calories"
-            consumed={totals.calories.consumed}
-            goal={totals.calories.goal}
+            consumed={totals.calories}
+            goal={goals.calories}
             unit=" kcal"
             barClass="bg-orange-400"
           />
           <MacroProgressBar
             label="Protein"
-            consumed={totals.protein.consumed}
-            goal={totals.protein.goal}
+            consumed={totals.protein_g}
+            goal={goals.protein_g}
             unit="g"
             barClass="bg-blue-400"
           />
           <MacroProgressBar
             label="Carbohydrates"
-            consumed={totals.carbs.consumed}
-            goal={totals.carbs.goal}
+            consumed={totals.carbs_g}
+            goal={goals.carbs_g}
             unit="g"
             barClass="bg-amber-400"
           />
           <MacroProgressBar
             label="Fats"
-            consumed={totals.fats.consumed}
-            goal={totals.fats.goal}
+            consumed={totals.fats_g}
+            goal={goals.fats_g}
             unit="g"
             barClass="bg-pink-400"
           />
@@ -590,7 +631,7 @@ export default function FoodLogPage() {
               <div
                 className="h-full rounded-full bg-sky-400 transition-all"
                 style={{
-                  width: `${pct(waterLog.total_ml, waterLog.goal_ml)}%`,
+                  width: `${pct(waterLog.total_ml, waterLog.goal_ml ?? goals.water_ml)}%`,
                 }}
               />
             </div>
@@ -642,9 +683,9 @@ export default function FoodLogPage() {
                 {selectedFood.name}
               </p>
               <p className="text-xs text-gray-500 mt-0.5">
-                {selectedFood.calories_per_100g} kcal · P:{selectedFood.protein_per_100g}g · C:
-                {selectedFood.carbs_per_100g}g · F:{selectedFood.fats_per_100g}g
-                <span className="text-gray-400"> per 100g</span>
+                {selectedFood.calories} kcal · P:{selectedFood.protein_g}g · C:
+                {selectedFood.carbs_g}g · F:{selectedFood.fats_g}g
+                <span className="text-gray-400"> per {selectedFood.serving_size}{selectedFood.unit}</span>
               </p>
             </div>
           )}

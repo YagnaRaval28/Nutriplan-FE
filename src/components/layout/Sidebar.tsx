@@ -50,12 +50,12 @@ const roleLinks: Record<string, NavItem[]> = {
     { label: "My Patients", href: "/patients", icon: Stethoscope },
     { label: "Prescriptions", href: "/prescriptions", icon: FileText },
   ],
-  admin: [
-    { label: "Users", href: "/admin/users", icon: Users },
-    { label: "Analytics", href: "/admin/analytics", icon: BarChart2 },
-    { label: "Food Database", href: "/admin/food-database", icon: Database },
-  ],
+  admin: [],
 };
+
+const adminLinks: NavItem[] = [
+  { label: "Admin Portal", href: "/admin", icon: BarChart2 },
+];
 
 interface SidebarProps {
   mobileOpen?: boolean;
@@ -69,7 +69,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
 
   const role = user?.role ?? "user";
   const extraLinks = roleLinks[role] ?? [];
-  const allLinks = [...commonLinks, ...extraLinks];
+  const allLinks = role === "admin" ? adminLinks : [...commonLinks, ...extraLinks];
 
   const isActive = (href: string) => {
     if (href === "/dashboard") return pathname === "/dashboard" || pathname === "/";
@@ -110,7 +110,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
           <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest text-gray-400">
-            Menu
+            {role === "admin" ? "Admin" : "Menu"}
           </p>
 
           {allLinks.map(({ label, href, icon: Icon }) => {

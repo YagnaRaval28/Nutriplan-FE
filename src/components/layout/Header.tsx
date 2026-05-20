@@ -122,27 +122,24 @@ export default function Header({ onMenuClick }: HeaderProps) {
 
         {/* User dropdown */}
         <DropdownMenu>
-          <DropdownMenuTrigger>
-            <button
-              type="button"
-              className={cn(
-                "flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-medium text-gray-700",
-                "hover:bg-gray-100 outline-none"
+          <DropdownMenuTrigger
+            className={cn(
+              "flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-medium text-gray-700",
+              "hover:bg-gray-100 outline-none"
+            )}
+          >
+            <Avatar className="h-7 w-7 shrink-0">
+              {user?.profile_photo_url && (
+                <AvatarImage src={user.profile_photo_url} alt={user.name} />
               )}
-            >
-              <Avatar className="h-7 w-7 shrink-0">
-                {user?.profile_photo_url && (
-                  <AvatarImage src={user.profile_photo_url} alt={user.name} />
-                )}
-                <AvatarFallback className="bg-green-100 text-green-700 text-[10px] font-bold">
-                  {user?.name ? getInitials(user.name) : "?"}
-                </AvatarFallback>
-              </Avatar>
-              <span className="hidden max-w-[120px] truncate sm:block">
-                {user?.name ?? "Account"}
-              </span>
-              <ChevronDown size={14} className="text-gray-400" />
-            </button>
+              <AvatarFallback className="bg-green-100 text-green-700 text-[10px] font-bold">
+                {user?.name ? getInitials(user.name) : "?"}
+              </AvatarFallback>
+            </Avatar>
+            <span className="hidden max-w-[120px] truncate sm:block">
+              {user?.name ?? "Account"}
+            </span>
+            <ChevronDown size={14} className="text-gray-400" />
           </DropdownMenuTrigger>
 
           <DropdownMenuContent align="end" className="w-52">

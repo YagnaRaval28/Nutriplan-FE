@@ -272,7 +272,7 @@ export default function ProfilePage() {
               .filter(Boolean)
           : [],
       };
-      const { data } = await api.put("/users/health-profile", payload);
+      const { data } = await api.post("/users/health-profile", payload);
       // Refresh full profile to get computed BMI/BMR/TDEE
       await fetchProfile();
       toast.success("Health profile saved successfully");
@@ -436,7 +436,7 @@ export default function ProfilePage() {
                     control={healthControl}
                     name="gender"
                     render={({ field }) => (
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={field.onChange} value={field.value || undefined}>
                         <SelectTrigger>
                           <SelectValue placeholder="Select gender" />
                         </SelectTrigger>
@@ -492,7 +492,7 @@ export default function ProfilePage() {
                     control={healthControl}
                     name="health_goal"
                     render={({ field }) => (
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={field.onChange} value={field.value || undefined}>
                         <SelectTrigger>
                           <SelectValue placeholder="Select goal" />
                         </SelectTrigger>
@@ -518,7 +518,7 @@ export default function ProfilePage() {
                     control={healthControl}
                     name="activity_level"
                     render={({ field }) => (
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={field.onChange} value={field.value || undefined}>
                         <SelectTrigger>
                           <SelectValue placeholder="Select activity" />
                         </SelectTrigger>
@@ -546,7 +546,7 @@ export default function ProfilePage() {
                     control={healthControl}
                     name="diet_type"
                     render={({ field }) => (
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={field.onChange} value={field.value || undefined}>
                         <SelectTrigger>
                           <SelectValue placeholder="Select diet" />
                         </SelectTrigger>
