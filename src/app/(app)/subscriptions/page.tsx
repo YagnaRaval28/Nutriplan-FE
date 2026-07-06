@@ -15,6 +15,7 @@ import {
 
 import api from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { readSessionCache, writeSessionCache } from "@/lib/view-cache";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -47,11 +48,11 @@ interface SubscriptionPlan {
 }
 
 interface SubscriptionStatus {
-  plan_id: string;
+  plan_id: string | null;
   plan_name: string;
   status: "active" | "inactive" | "cancelled" | "trialing" | "past_due";
-  ai_recipes_remaining: number;
-  ai_recipes_limit: number;
+  ai_recipes_remaining: number | null;
+  ai_recipes_limit: number | null;
   cancel_at_period_end: boolean;
   current_period_end?: string;
 }
@@ -64,6 +65,15 @@ interface PaymentHistory {
   paid_at: string;
   description?: string;
 }
+
+interface SubscriptionsCache {
+  plans: SubscriptionPlan[];
+  status: SubscriptionStatus | null;
+  payments: PaymentHistory[];
+}
+
+const SUBSCRIPTIONS_CACHE_KEY = "subscriptions-view-cache";
+const SUBSCRIPTIONS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -144,10 +154,20 @@ function SkeletonSubscriptions() {
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function SubscriptionsPage() {
-  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
-  const [status, setStatus] = useState<SubscriptionStatus | null>(null);
-  const [payments, setPayments] = useState<PaymentHistory[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [initialCache] = useState<SubscriptionsCache | null>(() =>
+    readSessionCache<SubscriptionsCache>(
+      SUBSCRIPTIONS_CACHE_KEY,
+      SUBSCRIPTIONS_CACHE_TTL_MS
+    )
+  );
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(initialCache?.plans ?? []);
+  const [status, setStatus] = useState<SubscriptionStatus | null>(
+    initialCache?.status ?? null
+  );
+  const [payments, setPayments] = useState<PaymentHistory[]>(
+    initialCache?.payments ?? []
+  );
+  const [loading, setLoading] = useState(!initialCache);
 
   const [upgrading, setUpgrading] = useState<string | null>(null); // plan_id being processed
   const [cancelling, setCancelling] = useState(false);
@@ -156,23 +176,49 @@ export default function SubscriptionsPage() {
   // ── Fetch all data ──────────────────────────────────────────────────────────
   const fetchAll = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!initialCache) {
+        setLoading(true);
+      }
       const [plansRes, statusRes, paymentsRes] = await Promise.allSettled([
         api.get<SubscriptionPlan[]>("/subscriptions/plans"),
         api.get<SubscriptionStatus>("/subscriptions/status"),
         api.get<PaymentHistory[]>("/subscriptions/payments/history"),
       ]);
 
-      if (plansRes.status === "fulfilled") setPlans(plansRes.value.data ?? []);
-      if (statusRes.status === "fulfilled") setStatus(statusRes.value.data);
-      if (paymentsRes.status === "fulfilled")
-        setPayments(paymentsRes.value.data ?? []);
+      const nextPlans =
+        plansRes.status === "fulfilled"
+          ? plansRes.value.data ?? []
+          : initialCache?.plans ?? [];
+      const nextStatus =
+        statusRes.status === "fulfilled"
+          ? statusRes.value.data
+          : initialCache?.status ?? null;
+      const nextPayments =
+        paymentsRes.status === "fulfilled"
+          ? paymentsRes.value.data ?? []
+          : initialCache?.payments ?? [];
+
+      setPlans(nextPlans);
+      setStatus(nextStatus);
+      setPayments(nextPayments);
+
+      if (
+        plansRes.status === "fulfilled" ||
+        statusRes.status === "fulfilled" ||
+        paymentsRes.status === "fulfilled"
+      ) {
+        writeSessionCache(SUBSCRIPTIONS_CACHE_KEY, {
+          plans: nextPlans,
+          status: nextStatus,
+          payments: nextPayments,
+        });
+      }
     } catch {
       toast.error("Failed to load subscription data");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [initialCache]);
 
   useEffect(() => {
     fetchAll();
@@ -318,8 +364,8 @@ export default function SubscriptionsPage() {
                     AI Recipes Remaining
                   </p>
                   <p className="text-sm font-bold text-gray-900">
-                    {status.ai_recipes_remaining}
-                    {status.ai_recipes_limit > 0 && (
+                    {status.ai_recipes_remaining ?? "Unlimited"}
+                    {(status.ai_recipes_limit ?? 0) > 0 && (
                       <span className="text-gray-400 font-normal">
                         {" "}
                         / {status.ai_recipes_limit}
@@ -327,15 +373,15 @@ export default function SubscriptionsPage() {
                     )}
                   </p>
                 </div>
-                {status.ai_recipes_limit > 0 ? (
+                {(status.ai_recipes_limit ?? 0) > 0 ? (
                   <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-purple-500 transition-all"
                       style={{
                         width: `${Math.min(
                           100,
-                          (status.ai_recipes_remaining /
-                            status.ai_recipes_limit) *
+                          ((status.ai_recipes_remaining ?? 0) /
+                            (status.ai_recipes_limit ?? 1)) *
                             100
                         )}%`,
                       }}

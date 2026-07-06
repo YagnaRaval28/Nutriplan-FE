@@ -34,7 +34,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
@@ -101,6 +100,11 @@ interface FoodItem {
   unit?: string;
 }
 
+function getApiErrorMessage(error: unknown, fallback: string): string {
+  const maybeError = error as { response?: { data?: { detail?: string } } };
+  return maybeError.response?.data?.detail ?? fallback;
+}
+
 // ─── Zod Schema for Add Food ──────────────────────────────────────────────────
 
 const foodSchema = z.object({
@@ -159,6 +163,7 @@ function VerificationBadge({ status }: { status: string }) {
   );
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function TableHeader({ cols }: { cols: string[] }) {
   return (
     <div
@@ -201,8 +206,8 @@ function AddFoodDialog({ onAdded }: { onAdded: () => void }) {
       reset();
       setOpen(false);
       onAdded();
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail ?? "Failed to add food item");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Failed to add food item"));
     } finally {
       setSaving(false);
     }
@@ -355,8 +360,8 @@ export default function AdminPage() {
       await api.put(`/admin/users/${id}/toggle-active`);
       toast.success("User status updated");
       fetchUsers(usersPage);
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail ?? "Action failed");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Action failed"));
     }
   };
 
@@ -382,8 +387,8 @@ export default function AdminPage() {
       toast.success(`${action === "approve" ? "Approved" : "Rejected"} successfully`);
       fetchDieticians();
       fetchDoctors();
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail ?? "Action failed");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Action failed"));
     }
   };
 
@@ -419,8 +424,8 @@ export default function AdminPage() {
       await api.delete(`/admin/food-database/${id}`);
       toast.success("Food item deleted");
       fetchFoods(foodSearch);
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail ?? "Delete failed");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Delete failed"));
     }
   };
 

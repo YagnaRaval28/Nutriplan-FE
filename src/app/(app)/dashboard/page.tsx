@@ -18,10 +18,10 @@ import {
 import api from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { cn } from "@/lib/utils";
+import { readSessionCache, writeSessionCache } from "@/lib/view-cache";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -47,9 +47,36 @@ interface DashboardData {
 
 interface SubscriptionData {
   plan_name: string;
-  ai_recipes_remaining: number;
-  ai_recipes_limit: number;
+  ai_recipes_remaining: number | null;
+  ai_recipes_limit: number | null;
 }
+
+interface DashboardCache {
+  dashData: DashboardData;
+  subData: SubscriptionData;
+}
+
+const DASHBOARD_CACHE_KEY = "dashboard-view-cache";
+const DASHBOARD_CACHE_TTL_MS = 5 * 60 * 1000;
+
+const DEFAULT_DASHBOARD_DATA: DashboardData = {
+  calories_consumed: 0,
+  calories_goal: 2000,
+  macros: {
+    protein: { consumed: 0, goal: 150 },
+    carbs: { consumed: 0, goal: 250 },
+    fats: { consumed: 0, goal: 65 },
+    fiber: { consumed: 0, goal: 30 },
+  },
+  water_intake_ml: 0,
+  meals_logged: 0,
+};
+
+const DEFAULT_SUBSCRIPTION_DATA: SubscriptionData = {
+  plan_name: "Free",
+  ai_recipes_remaining: 0,
+  ai_recipes_limit: 0,
+};
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -199,10 +226,17 @@ function SkeletonDashboard() {
 
 export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
+  const [initialCache] = useState<DashboardCache | null>(() =>
+    readSessionCache<DashboardCache>(DASHBOARD_CACHE_KEY, DASHBOARD_CACHE_TTL_MS)
+  );
 
-  const [dashData, setDashData] = useState<DashboardData | null>(null);
-  const [subData, setSubData] = useState<SubscriptionData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [dashData, setDashData] = useState<DashboardData | null>(
+    initialCache?.dashData ?? null
+  );
+  const [subData, setSubData] = useState<SubscriptionData | null>(
+    initialCache?.subData ?? null
+  );
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -210,7 +244,9 @@ export default function DashboardPage() {
 
     async function load() {
       try {
-        setLoading(true);
+        if (!initialCache) {
+          setLoading(true);
+        }
         setError(null);
 
         const [dashRes, subRes] = await Promise.allSettled([
@@ -219,32 +255,35 @@ export default function DashboardPage() {
         ]);
 
         if (!cancelled) {
+          let nextDashData = initialCache?.dashData ?? null;
+          let nextSubData = initialCache?.subData ?? null;
+
           if (dashRes.status === "fulfilled") {
-            setDashData(dashRes.value.data);
+            nextDashData = dashRes.value.data;
           } else {
-            // Provide sensible fallback so the page still renders
-            setDashData({
-              calories_consumed: 0,
-              calories_goal: 2000,
-              macros: {
-                protein: { consumed: 0, goal: 150 },
-                carbs: { consumed: 0, goal: 250 },
-                fats: { consumed: 0, goal: 65 },
-                fiber: { consumed: 0, goal: 30 },
-              },
-              water_intake_ml: 0,
-              meals_logged: 0,
-            });
-            setError("Could not load dashboard data. Showing defaults.");
+            nextDashData = nextDashData ?? DEFAULT_DASHBOARD_DATA;
+            if (!initialCache?.dashData) {
+              setError("Could not load dashboard data. Showing defaults.");
+            }
           }
 
           if (subRes.status === "fulfilled") {
-            setSubData(subRes.value.data);
+            nextSubData = subRes.value.data;
           } else {
-            setSubData({
-              plan_name: "Free",
-              ai_recipes_remaining: 0,
-              ai_recipes_limit: 0,
+            nextSubData = nextSubData ?? DEFAULT_SUBSCRIPTION_DATA;
+          }
+
+          setDashData(nextDashData);
+          setSubData(nextSubData);
+
+          if (
+            nextDashData &&
+            nextSubData &&
+            (dashRes.status === "fulfilled" || subRes.status === "fulfilled")
+          ) {
+            writeSessionCache(DASHBOARD_CACHE_KEY, {
+              dashData: nextDashData,
+              subData: nextSubData,
             });
           }
         }
@@ -257,12 +296,12 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialCache]);
 
-  if (loading) return <SkeletonDashboard />;
+  if (loading && !dashData && !subData) return <SkeletonDashboard />;
 
-  const d = dashData!;
-  const s = subData!;
+  const d = dashData ?? DEFAULT_DASHBOARD_DATA;
+  const s = subData ?? DEFAULT_SUBSCRIPTION_DATA;
 
   const macroConfig: Omit<MacroCardProps, "consumed" | "goal">[] = [
     {
@@ -339,7 +378,7 @@ export default function DashboardPage() {
               <Badge className="mb-1 bg-white/20 text-white border-0 text-[10px] uppercase tracking-wide hover:bg-white/30">
                 {s.plan_name}
               </Badge>
-              <p className="text-sm font-bold">{s.ai_recipes_remaining}</p>
+              <p className="text-sm font-bold">{s.ai_recipes_remaining ?? "Unlimited"}</p>
               <p className="text-xs text-green-100">AI Recipes Left</p>
             </div>
           </div>
@@ -442,7 +481,7 @@ export default function DashboardPage() {
                 <div>
                   <p className="text-sm font-semibold text-gray-900">Generate Recipe</p>
                   <p className="text-xs text-gray-400">
-                    {s.ai_recipes_remaining} remaining
+                    {s.ai_recipes_remaining ?? "Unlimited"} remaining
                   </p>
                 </div>
               </CardContent>

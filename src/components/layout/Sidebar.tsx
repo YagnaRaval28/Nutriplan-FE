@@ -15,7 +15,6 @@ import {
   Stethoscope,
   FileText,
   BarChart2,
-  Database,
   LogOut,
 } from "lucide-react";
 

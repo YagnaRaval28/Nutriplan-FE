@@ -1,22 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Loader2, TrendingUp, Scale, BarChart2 } from "lucide-react";
-import {
-  BarChart,
-  Bar,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  CartesianGrid,
-} from "recharts";
 
 import api from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -24,9 +14,39 @@ import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+
+const WeeklyCaloriesChart = dynamic(
+  () =>
+    import("@/components/charts/ReportsCharts").then(
+      (module) => module.WeeklyCaloriesChart
+    ),
+  { ssr: false, loading: () => <ChartSkeleton /> }
+);
+
+const MonthlyCaloriesChart = dynamic(
+  () =>
+    import("@/components/charts/ReportsCharts").then(
+      (module) => module.MonthlyCaloriesChart
+    ),
+  { ssr: false, loading: () => <ChartSkeleton /> }
+);
+
+const ProgressCaloriesChart = dynamic(
+  () =>
+    import("@/components/charts/ReportsCharts").then(
+      (module) => module.ProgressCaloriesChart
+    ),
+  { ssr: false, loading: () => <ChartSkeleton /> }
+);
+
+const ProgressWeightChart = dynamic(
+  () =>
+    import("@/components/charts/ReportsCharts").then(
+      (module) => module.ProgressWeightChart
+    ),
+  { ssr: false, loading: () => <ChartSkeleton /> }
+);
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -140,31 +160,9 @@ function StatCard({
 
 // ─── Custom tooltip ───────────────────────────────────────────────────────────
 
-interface TooltipPayload {
-  name: string;
-  value: number;
-  color: string;
-}
-
-function CustomTooltip({
-  active,
-  payload,
-  label,
-}: {
-  active?: boolean;
-  payload?: TooltipPayload[];
-  label?: string;
-}) {
-  if (!active || !payload?.length) return null;
+function ChartSkeleton() {
   return (
-    <div className="rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-lg text-xs">
-      <p className="font-semibold text-gray-700 mb-1">{label}</p>
-      {payload.map((p, i) => (
-        <p key={i} style={{ color: p.color }}>
-          {p.name}: <strong>{Math.round(p.value)}</strong>
-        </p>
-      ))}
-    </div>
+    <div className="h-[220px] w-full animate-pulse rounded-lg bg-gray-50" />
   );
 }
 
@@ -271,32 +269,7 @@ function WeeklyTab() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <ResponsiveContainer width="100%" height={220}>
-                  <BarChart
-                    data={chartData}
-                    margin={{ top: 4, right: 4, left: -20, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis
-                      dataKey="day"
-                      tick={{ fontSize: 11, fill: "#9ca3af" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "#9ca3af" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip content={<CustomTooltip />} />
-                    <Bar
-                      dataKey="calories"
-                      name="Calories"
-                      fill="#22c55e"
-                      radius={[4, 4, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
+                <WeeklyCaloriesChart data={chartData} />
               </CardContent>
             </Card>
           )}
@@ -465,36 +438,7 @@ function MonthlyTab() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <ResponsiveContainer width="100%" height={220}>
-                  <LineChart
-                    data={chartData}
-                    margin={{ top: 4, right: 4, left: -20, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis
-                      dataKey="day"
-                      tick={{ fontSize: 10, fill: "#9ca3af" }}
-                      axisLine={false}
-                      tickLine={false}
-                      interval="preserveStartEnd"
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "#9ca3af" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip content={<CustomTooltip />} />
-                    <Line
-                      type="monotone"
-                      dataKey="calories"
-                      name="Calories"
-                      stroke="#22c55e"
-                      strokeWidth={2}
-                      dot={false}
-                      activeDot={{ r: 4, fill: "#22c55e" }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
+                <MonthlyCaloriesChart data={chartData} />
               </CardContent>
             </Card>
           )}
@@ -691,36 +635,7 @@ function ProgressTab() {
                   No calorie data for this period.
                 </p>
               ) : (
-                <ResponsiveContainer width="100%" height={220}>
-                  <LineChart
-                    data={calorieTrendData}
-                    margin={{ top: 4, right: 4, left: -20, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis
-                      dataKey="date"
-                      tick={{ fontSize: 10, fill: "#9ca3af" }}
-                      axisLine={false}
-                      tickLine={false}
-                      interval="preserveStartEnd"
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "#9ca3af" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip content={<CustomTooltip />} />
-                    <Line
-                      type="monotone"
-                      dataKey="calories"
-                      name="Calories"
-                      stroke="#22c55e"
-                      strokeWidth={2}
-                      dot={false}
-                      activeDot={{ r: 4, fill: "#22c55e" }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
+                <ProgressCaloriesChart data={calorieTrendData} />
               )}
             </CardContent>
           </Card>
@@ -741,37 +656,7 @@ function ProgressTab() {
                   No weight data for this period. Log your weight below.
                 </p>
               ) : (
-                <ResponsiveContainer width="100%" height={220}>
-                  <LineChart
-                    data={weightTrendData}
-                    margin={{ top: 4, right: 4, left: -20, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis
-                      dataKey="date"
-                      tick={{ fontSize: 10, fill: "#9ca3af" }}
-                      axisLine={false}
-                      tickLine={false}
-                      interval="preserveStartEnd"
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "#9ca3af" }}
-                      axisLine={false}
-                      tickLine={false}
-                      domain={["auto", "auto"]}
-                    />
-                    <Tooltip content={<CustomTooltip />} />
-                    <Line
-                      type="monotone"
-                      dataKey="weight"
-                      name="Weight (kg)"
-                      stroke="#3b82f6"
-                      strokeWidth={2}
-                      dot={{ r: 3, fill: "#3b82f6" }}
-                      activeDot={{ r: 5, fill: "#3b82f6" }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
+                <ProgressWeightChart data={weightTrendData} />
               )}
             </CardContent>
           </Card>
