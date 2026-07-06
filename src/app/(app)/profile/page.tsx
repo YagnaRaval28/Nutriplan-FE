@@ -16,7 +16,6 @@ import {
   Wheat,
   Droplets,
   Plus,
-  Trash2,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
@@ -83,6 +82,11 @@ interface WeightLog {
   weight_kg: number;
   logged_at: string;
   bmi?: number | null;
+}
+
+function getApiErrorMessage(error: unknown, fallback: string): string {
+  const maybeError = error as { response?: { data?: { detail?: string } } };
+  return maybeError.response?.data?.detail ?? fallback;
 }
 
 // ─── Zod Schemas ─────────────────────────────────────────────────────────────
@@ -246,8 +250,8 @@ export default function ProfilePage() {
       setProfile(data);
       updateUser({ name: values.name });
       toast.success("Profile updated successfully");
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail ?? "Failed to update profile");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Failed to update profile"));
     } finally {
       setSavingBasic(false);
     }
@@ -272,12 +276,12 @@ export default function ProfilePage() {
               .filter(Boolean)
           : [],
       };
-      const { data } = await api.post("/users/health-profile", payload);
+      await api.post("/users/health-profile", payload);
       // Refresh full profile to get computed BMI/BMR/TDEE
       await fetchProfile();
       toast.success("Health profile saved successfully");
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail ?? "Failed to save health profile");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Failed to save health profile"));
     } finally {
       setSavingHealth(false);
     }
@@ -291,8 +295,8 @@ export default function ProfilePage() {
       toast.success("Weight logged");
       resetWeight();
       fetchWeightLogs();
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail ?? "Failed to log weight");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Failed to log weight"));
     } finally {
       setLoggingWeight(false);
     }
@@ -688,7 +692,7 @@ export default function ProfilePage() {
               className="flex items-end gap-3"
             >
               <div className="flex-1 space-y-1.5">
-                <Label htmlFor="log_weight">Log Today's Weight (kg)</Label>
+                <Label htmlFor="log_weight">Log Today&apos;s Weight (kg)</Label>
                 <Input
                   id="log_weight"
                   type="number"

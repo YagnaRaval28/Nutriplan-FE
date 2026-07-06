@@ -21,7 +21,6 @@ import api from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { cn } from "@/lib/utils";
 
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -127,7 +126,7 @@ function useMessagingSocket(
     if (!userId || !mountedRef.current) return;
     const token =
       typeof window !== "undefined"
-        ? localStorage.getItem("access_token")
+        ? sessionStorage.getItem("access_token")
         : null;
     const url = `${WS_BASE}/messages/ws/${userId}${token ? `?token=${token}` : ""}`;
 

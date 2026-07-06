@@ -1,21 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from "recharts";
 import {
   Users,
   ClipboardList,
@@ -52,6 +43,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+
+const DieticianProgressChart = dynamic(
+  () => import("@/components/charts/DieticianProgressChart"),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-40 w-full rounded-lg" />,
+  }
+);
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -114,6 +113,7 @@ type DietPlanFormValues = z.infer<typeof dietPlanSchema>;
 
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
     active: "bg-green-100 text-green-700",
@@ -168,41 +168,7 @@ function ProgressChart({ userId }: { userId: string }) {
       <h4 className="mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
         Last 7 Days — Calorie Intake
       </h4>
-      <ResponsiveContainer width="100%" height={200}>
-        <LineChart data={data} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-          <XAxis
-            dataKey="date"
-            tick={{ fontSize: 11 }}
-            tickLine={false}
-            axisLine={false}
-            tickFormatter={(v) =>
-              new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-            }
-          />
-          <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-          <Tooltip
-            contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }}
-            labelFormatter={(v) =>
-              new Date(v).toLocaleDateString("en-US", {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-              })
-            }
-          />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Line
-            type="monotone"
-            dataKey="calories"
-            name="Calories"
-            stroke="#22c55e"
-            strokeWidth={2}
-            dot={{ r: 4 }}
-            activeDot={{ r: 6 }}
-          />
-        </LineChart>
-      </ResponsiveContainer>
+      <DieticianProgressChart data={data} />
     </div>
   );
 }

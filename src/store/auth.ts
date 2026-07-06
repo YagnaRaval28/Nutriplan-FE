@@ -33,9 +33,9 @@ function makeTabStorage() {
   const key = `nutriplan-auth:${tabId}`;
 
   return {
-    getItem: (_: string) => localStorage.getItem(key),
-    setItem: (_: string, value: string) => localStorage.setItem(key, value),
-    removeItem: (_: string) => localStorage.removeItem(key),
+    getItem: () => localStorage.getItem(key),
+    setItem: (_name: string, value: string) => localStorage.setItem(key, value),
+    removeItem: () => localStorage.removeItem(key),
   };
 }
 
